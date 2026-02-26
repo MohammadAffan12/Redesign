@@ -64,10 +64,11 @@ function TransactionPill({ name, detail, amount, dark = false }) {
    ──────────────────────────────────────────────────
    z-0   Solid purplish background (matches portrait bg)
    z-5   White overlay (clip-path: card rect → fullscreen)
-   z-10  Persistent center card image with clip mask
-         (clipped sides+bottom, head overflows top;
-          image translateY creates parallax inside mask)
-   z-12  Card frame border + card UI overlay
+   z-10  Persistent center card image (clip-path masks
+         sides+bottom to frame; top is open for head overflow;
+         inner image wrapper translateY moves independently)
+   z-12  Card frame border (full border, all 4 sides)
+         + card UI overlay
    z-15  Hero text block (left side)
    z-20  Salary section content + side cards
    ──────────────────────────────────────────────────
@@ -133,8 +134,8 @@ export default function HeroToGrid() {
       // Scale factor
       const scaleEnd = gridColW / cardW;
 
-      // Internal image parallax offset (image moves down inside mask)
-      const imgDy = cardH * 0.12;
+      // Internal image parallax: head starts above frame, translates down into it
+      const imgDy = cardH * 0.25;
 
       /* ── Master timeline ── */
       const tl = gsap.timeline({
@@ -160,7 +161,7 @@ export default function HeroToGrid() {
         0
       );
 
-      /* ── Phase 2 (0→65%): Image parallax — translates down inside clip mask ── */
+      /* ── Phase 2 (0→65%): Image parallax — wrapper translates down inside clip ── */
       tl.to(
         centerImgRef.current,
         { y: imgDy, ease: "power1.inOut", duration: 0.65 },
@@ -298,21 +299,26 @@ export default function HeroToGrid() {
             transformOrigin: "center center",
           }}
         >
-          {/* Clip mask: sides + bottom clipped (rounded), top open for head overflow */}
+          {/* Clip layer: sides + bottom clipped to frame, top open for head overflow */}
           <div
-            className="absolute left-0 right-0 bottom-0 overflow-hidden"
+            className="absolute inset-0"
             style={{
-              top: "-40%",
-              borderRadius: "0 0 24px 24px",
+              clipPath: "inset(-100% 0 0 0 round 0 0 24px 24px)",
             }}
           >
-            <img
+            {/* Image wrapper: taller than frame, translates Y independently */}
+            <div
               ref={centerImgRef}
-              src={HERO_IMG}
-              alt="Hero portrait"
-              className="w-full h-full object-cover will-change-transform"
-              style={{ objectPosition: "center 20%" }}
-            />
+              className="absolute left-0 right-0 will-change-transform"
+              style={{ bottom: 0, height: "140%" }}
+            >
+              <img
+                src={HERO_IMG}
+                alt="Hero portrait"
+                className="w-full h-full object-cover"
+                style={{ objectPosition: "center 20%" }}
+              />
+            </div>
           </div>
         </div>
 
@@ -332,11 +338,8 @@ export default function HeroToGrid() {
           <div
             className="absolute inset-0"
             style={{
-              borderRadius: "0 0 24px 24px",
-              borderLeft: "2px solid rgba(200,210,220,0.45)",
-              borderRight: "2px solid rgba(200,210,220,0.45)",
-              borderBottom: "2px solid rgba(200,210,220,0.45)",
-              borderTop: "none",
+              borderRadius: "24px",
+              border: "2px solid rgba(200,210,220,0.45)",
               boxShadow: "0 4px 40px rgba(0,0,0,0.10)",
             }}
           />
