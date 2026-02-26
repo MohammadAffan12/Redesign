@@ -1,4 +1,4 @@
-import { useRef, useLayoutEffect, useCallback } from "react";
+import { useRef } from "react";
 import { useGSAP } from "@gsap/react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
@@ -13,16 +13,25 @@ const CARD_LEFT_IMG =
 const CARD_RIGHT_IMG =
   "https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=800&q=80";
 
-/* ── Shared sub-components ── */
+/* ── Currency icon SVG ── */
+function CurrencyIcon() {
+  return (
+    <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 bg-indigo-500 text-white">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="12" cy="12" r="10" />
+        <path d="M16 8h-6a2 2 0 100 4h4a2 2 0 110 4H8" />
+        <path d="M12 18V6" />
+      </svg>
+    </div>
+  );
+}
+
+/* ── Account overlay (inside each card) ── */
 function AccountOverlay({ label = "Personal", amount = "£6,012" }) {
   return (
     <div className="absolute inset-x-0 bottom-16 flex flex-col items-center gap-1 pointer-events-none">
-      <span className="text-white/80 text-xs font-medium tracking-wide">
-        {label}
-      </span>
-      <span className="text-white text-2xl sm:text-3xl font-bold leading-none">
-        {amount}
-      </span>
+      <span className="text-white/80 text-xs font-medium tracking-wide">{label}</span>
+      <span className="text-white text-2xl sm:text-3xl font-bold leading-none">{amount}</span>
       <span className="mt-1 px-4 py-1 bg-white/90 text-gray-900 text-xs font-semibold rounded-full backdrop-blur-sm">
         Accounts
       </span>
@@ -30,6 +39,7 @@ function AccountOverlay({ label = "Personal", amount = "£6,012" }) {
   );
 }
 
+/* ── Transaction pill ── */
 function TransactionPill({ name, detail, amount, dark = false }) {
   return (
     <div
@@ -37,237 +47,405 @@ function TransactionPill({ name, detail, amount, dark = false }) {
         dark ? "bg-gray-900/90 text-white" : "bg-white/90 text-gray-900"
       }`}
     >
-      <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 bg-indigo-500 text-white">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><path d="M16 8h-6a2 2 0 100 4h4a2 2 0 110 4H8"/><path d="M12 18V6"/></svg>
-      </div>
+      <CurrencyIcon />
       <div className="flex flex-col leading-tight min-w-0">
         <span className="text-sm font-semibold truncate">{name}</span>
-        <span className={`text-[11px] ${dark ? "text-white/60" : "text-gray-400"}`}>
-          {detail}
-        </span>
+        <span className={`text-[11px] ${dark ? "text-white/60" : "text-gray-400"}`}>{detail}</span>
       </div>
-      <span className="ml-auto text-sm font-bold whitespace-nowrap">
-        {amount}
-      </span>
-    </div>
-  );
-}
-
-/* ── Grid card ── */
-function GridCard({ img, label, amount, txName, txDetail, txAmount, dark, highlight }) {
-  return (
-    <div className={`relative h-[400px] rounded-[24px] overflow-hidden bg-gradient-to-b from-[#3B7CC5] via-[#5CA8D8] to-[#8CC8E8] ${highlight ? "ring-[3px] ring-[#0066FF]" : ""}`}>
-      <img src={img} alt="" className="w-full h-full object-cover" />
-      <AccountOverlay label={label} amount={amount} />
-      <div className="absolute inset-x-3 bottom-3">
-        <TransactionPill name={txName} detail={txDetail} amount={txAmount} dark={dark} />
-      </div>
+      <span className="ml-auto text-sm font-bold whitespace-nowrap">{amount}</span>
     </div>
   );
 }
 
 /* ══════════════════════════════════════════════════════════
-   MAIN COMPONENT – clip-path expansion from card frame
+   MAIN COMPONENT — Revolut-style hero → grid animation
+
+   Visual layer stack (inside a sticky viewport):
+   ──────────────────────────────────────────────────
+   z-0   Solid purplish background (matches portrait bg)
+   z-5   White overlay (clip-path: card rect → fullscreen)
+   z-10  Persistent center card image with clip mask
+         (clipped sides+bottom, head overflows top;
+          image translateY creates parallax inside mask)
+   z-12  Card frame border + card UI overlay
+   z-15  Hero text block (left side)
+   z-20  Salary section content + side cards
+   ──────────────────────────────────────────────────
+
+   The center card image (z-10) is the continuously-visible
+   element. It sits ABOVE the white overlay so it's never
+   occluded during the transition.
    ══════════════════════════════════════════════════════════ */
 export default function HeroToGrid() {
   const containerRef = useRef(null);
-  const stickyRef = useRef(null);
-  const heroCardRef = useRef(null);
-  const whiteOverlayRef = useRef(null);
+  const centerImgRef = useRef(null);
   const heroTextRef = useRef(null);
-  const whiteContentRef = useRef(null);
+  const whiteOverlayRef = useRef(null);
+  const centerCardRef = useRef(null);
+  const cardFrameRef = useRef(null);
+  const cardOverlayRef = useRef(null);
+  const salaryHeadingRef = useRef(null);
+  const salarySubRef = useRef(null);
+  const salaryCTARef = useRef(null);
+  const cardLeftRef = useRef(null);
+  const cardRightRef = useRef(null);
+  const gridCenterRef = useRef(null);
 
   useGSAP(
     () => {
       const container = containerRef.current;
-      const sticky = stickyRef.current;
-      const heroCard = heroCardRef.current;
-      const whiteOverlay = whiteOverlayRef.current;
-      const heroText = heroTextRef.current;
-      const whiteContent = whiteContentRef.current;
-      if (!container || !sticky || !heroCard || !whiteOverlay || !heroText || !whiteContent) return;
+      if (!container) return;
 
-      /* ── Calculate card position relative to viewport ── */
-      const cardRect = heroCard.getBoundingClientRect();
       const vw = window.innerWidth;
       const vh = window.innerHeight;
 
-      // Inset values: distance from each viewport edge to the card edge
-      const insetTop = cardRect.top;
-      const insetRight = vw - cardRect.right;
-      const insetBottom = vh - cardRect.bottom;
-      const insetLeft = cardRect.left;
+      /* ── Measurements ── */
+      // Card frame position (initial hero state)
+      const cardW = Math.min(320, vw * 0.28);
+      const cardH = Math.min(460, vh * 0.55);
+      const cardTop = vh * 0.30;
+      const cardLeft = (vw - cardW) / 2;
+      const cardRight = vw - cardLeft - cardW;
+      const cardBottom = vh - cardTop - cardH;
 
-      // Card border-radius
-      const cardRadius = 28;
-
-      const startClip = `inset(${insetTop}px ${insetRight}px ${insetBottom}px ${insetLeft}px round ${cardRadius}px)`;
+      // clip-path values for white overlay
+      const startClip = `inset(${cardTop}px ${cardRight}px ${cardBottom}px ${cardLeft}px round 24px)`;
       const endClip = `inset(0px 0px 0px 0px round 0px)`;
 
-      /* ── Master timeline driven by scroll ── */
+      // Grid center card target position
+      // In the grid: 3 columns, max-w-6xl (1152px), gap-6 (24px)
+      const gridMaxW = Math.min(1152, vw - 48);
+      const gridColW = (gridMaxW - 48) / 3; // 3 cols with 2 gaps of 24px
+      const gridCenterLeft = (vw - gridMaxW) / 2 + gridColW + 24; // left edge of center col
+      const gridCenterCX = gridCenterLeft + gridColW / 2; // center X of center col
+      const gridTopY = vh * 0.42; // approximate top of cards in grid
+      const gridCardH = Math.min(400, vh * 0.48);
+      const gridCenterCY = gridTopY + gridCardH / 2;
+
+      // Current center card center
+      const cardCX = vw / 2;
+      const cardCY = cardTop + cardH / 2;
+
+      // Translation needed
+      const dx = gridCenterCX - cardCX;
+      const dy = gridCenterCY - cardCY;
+
+      // Scale factor
+      const scaleEnd = gridColW / cardW;
+
+      // Internal image parallax offset (image moves down inside mask)
+      const imgDy = cardH * 0.12;
+
+      /* ── Master timeline ── */
       const tl = gsap.timeline({
         scrollTrigger: {
           trigger: container,
           start: "top top",
           end: "bottom bottom",
-          scrub: 0.8,
+          scrub: 0.5,
+          snap: {
+            snapTo: [0, 1],
+            duration: { min: 0.5, max: 1.0 },
+            ease: "power2.inOut",
+          },
           invalidateOnRefresh: true,
         },
       });
 
-      /* Phase 1 (0% → 60%): White clip-path expands from card box to full screen */
+      /* ── Phase 1 (0→25%): Hero text slides up + fades ── */
       tl.fromTo(
-        whiteOverlay,
+        heroTextRef.current,
+        { y: 0, opacity: 1 },
+        { y: -300, opacity: 0, ease: "power2.in", duration: 0.25 },
+        0
+      );
+
+      /* ── Phase 2 (0→65%): Image parallax — translates down inside clip mask ── */
+      tl.to(
+        centerImgRef.current,
+        { y: imgDy, ease: "power1.inOut", duration: 0.65 },
+        0
+      );
+
+      /* ── Phase 3 (0→65%): White overlay clip-path expands ── */
+      tl.fromTo(
+        whiteOverlayRef.current,
         { clipPath: startClip },
+        { clipPath: endClip, ease: "power1.inOut", duration: 0.65 },
+        0
+      );
+
+      /* ── Phase 4 (0→65%): Center card morphs to grid position ── */
+      tl.to(
+        centerCardRef.current,
         {
-          clipPath: endClip,
+          x: dx,
+          y: dy,
+          scale: scaleEnd,
           ease: "power1.inOut",
-          duration: 0.6,
+          duration: 0.65,
         },
         0
       );
 
-      /* Phase 1b (0% → 25%): Hero text fades out */
-      tl.fromTo(
-        heroText,
-        { opacity: 1, scale: 1 },
+      /* ── Phase 4b (0→65%): Card frame follows center card ── */
+      tl.to(
+        cardFrameRef.current,
         {
-          opacity: 0,
-          scale: 0.96,
-          ease: "power1.in",
-          duration: 0.25,
+          x: dx,
+          y: dy,
+          scale: scaleEnd,
+          ease: "power1.inOut",
+          duration: 0.65,
         },
         0
       );
 
-      /* Phase 1c (5% → 40%): Hero card fades out */
+      /* ── Phase 4c (0→35%): Card UI overlay fades out ── */
       tl.fromTo(
-        heroCard,
-        { scale: 1, opacity: 1 },
-        {
-          scale: 0.85,
-          opacity: 0,
-          ease: "power1.in",
-          duration: 0.35,
-        },
-        0.05
+        cardOverlayRef.current,
+        { opacity: 1 },
+        { opacity: 0, ease: "power1.in", duration: 0.35 },
+        0
       );
 
-      /* Phase 2 (50% → 85%): White content fades in */
+      /* ── Phase 5 (45→65%): Salary text block fades in ── */
       tl.fromTo(
-        whiteContent,
-        { opacity: 0, y: 40 },
-        {
-          opacity: 1,
-          y: 0,
-          ease: "power2.out",
-          duration: 0.35,
-        },
-        0.5
+        salaryHeadingRef.current,
+        { y: 40, opacity: 0 },
+        { y: 0, opacity: 1, ease: "power2.out", duration: 0.2 },
+        0.45
+      );
+      tl.fromTo(
+        salarySubRef.current,
+        { y: 30, opacity: 0 },
+        { y: 0, opacity: 1, ease: "power2.out", duration: 0.15 },
+        0.50
+      );
+      tl.fromTo(
+        salaryCTARef.current,
+        { y: 20, opacity: 0 },
+        { y: 0, opacity: 1, ease: "power2.out", duration: 0.15 },
+        0.53
       );
 
-      /* Phase 3 (85% → 100%): Settled - keeps final state */
-      tl.to({}, { duration: 0.15 }, 0.85);
+      /* ── Phase 6 (60→85%): Center card crossfade to grid version ── */
+      // Fade out the hero center card, fade in the grid center card
+      tl.to(
+        centerCardRef.current,
+        { opacity: 0, duration: 0.15, ease: "power1.in" },
+        0.60
+      );
+      tl.fromTo(
+        gridCenterRef.current,
+        { opacity: 0 },
+        { opacity: 1, duration: 0.15, ease: "power1.out" },
+        0.60
+      );
+
+      /* ── Phase 6b: Card frame fades out ── */
+      tl.to(
+        cardFrameRef.current,
+        { opacity: 0, duration: 0.15, ease: "power1.in" },
+        0.60
+      );
+
+      /* ── Phase 7 (65→90%): Side cards slide in ── */
+      tl.fromTo(
+        cardLeftRef.current,
+        { x: -100, opacity: 0, scale: 0.9 },
+        { x: 0, opacity: 1, scale: 1, ease: "power2.out", duration: 0.25 },
+        0.65
+      );
+      tl.fromTo(
+        cardRightRef.current,
+        { x: 100, opacity: 0, scale: 0.9 },
+        { x: 0, opacity: 1, scale: 1, ease: "power2.out", duration: 0.25 },
+        0.65
+      );
+
+      /* ── Settle ── */
+      tl.to({}, { duration: 0.1 }, 0.9);
     },
     { scope: containerRef, dependencies: [] }
   );
 
   return (
-    /* Scroll container — tall enough to drive the animation */
-    <div ref={containerRef} className="relative w-full h-[400vh]">
-      {/* ═══════ STICKY VIEWPORT — holds all visual layers ═══════ */}
-      <div ref={stickyRef} className="sticky top-0 h-screen w-full overflow-hidden">
-        {/* ── Layer 1: Blue hero background ── */}
-        <div className="absolute inset-0 z-0">
-          <div className="absolute inset-0 bg-gradient-to-b from-[#3B7CC5] via-[#5CA8D8] to-[#8CC8E8]" />
+    <div ref={containerRef} className="relative w-full" style={{ height: "300vh" }}>
+      {/* ═══════ STICKY VIEWPORT ═══════ */}
+      <div className="sticky top-0 h-screen w-full overflow-hidden">
 
-          {/* Hero text */}
+        {/* ── z-0: Solid purplish background matching portrait photo ── */}
+        <div className="absolute inset-0 z-0" style={{ backgroundColor: '#8F84A9' }} />
+
+        {/* ── z-5: White overlay ── */}
+        <div
+          ref={whiteOverlayRef}
+          className="absolute inset-0 z-[5] bg-white will-change-[clip-path]"
+          style={{ clipPath: "inset(100% 100% 100% 100% round 24px)" }}
+        />
+
+        {/* ── z-10: Persistent center card image (always visible!) ── */}
+        <div
+          ref={centerCardRef}
+          className="absolute z-[10] overflow-visible will-change-transform pointer-events-none"
+          style={{
+            top: "30%",
+            left: "50%",
+            width: "min(320px, 28vw)",
+            height: "min(460px, 55vh)",
+            transform: "translateX(-50%)",
+            transformOrigin: "center center",
+          }}
+        >
+          {/* Clip mask: sides + bottom clipped (rounded), top open for head overflow */}
           <div
-            ref={heroTextRef}
-            className="relative z-10 flex flex-col items-start justify-center h-full px-8 md:px-16 lg:px-24 max-w-5xl"
+            className="absolute left-0 right-0 bottom-0 overflow-hidden"
+            style={{
+              top: "-40%",
+              borderRadius: "0 0 24px 24px",
+            }}
           >
-            <h1 className="text-white text-5xl sm:text-6xl md:text-[80px] font-bold leading-[1.05] tracking-tight">
-              Change the way
-              <br />
-              you money
-            </h1>
-            <p className="mt-6 text-white/80 text-base sm:text-lg max-w-md leading-relaxed">
-              Home or away, local or global — move freely between countries and
-              currencies. Sign up for free, in a tap.
-            </p>
-            <button className="mt-8 px-8 py-3.5 bg-gray-900 hover:bg-gray-800 text-white text-sm font-semibold rounded-full transition-colors">
-              Download the app
-            </button>
+            <img
+              ref={centerImgRef}
+              src={HERO_IMG}
+              alt="Hero portrait"
+              className="w-full h-full object-cover will-change-transform"
+              style={{ objectPosition: "center 20%" }}
+            />
           </div>
         </div>
 
-        {/* ── Layer 2: Card (centered, on top of everything) ── */}
+        {/* ── z-12: Card frame border ── */}
         <div
-          ref={heroCardRef}
-          className="absolute z-30 w-[280px] sm:w-[300px] md:w-[320px] h-[400px] sm:h-[430px] md:h-[460px] border-[2.5px] border-white/50 rounded-[28px] overflow-hidden pointer-events-none"
+          ref={cardFrameRef}
+          className="absolute z-[12] pointer-events-none will-change-transform"
           style={{
-            top: "50%",
+            top: "30%",
             left: "50%",
-            transform: "translate(-50%, -50%)",
-            boxShadow: "0 8px 60px rgba(0,0,0,0.18)",
+            width: "min(320px, 28vw)",
+            height: "min(460px, 55vh)",
+            transform: "translateX(-50%)",
+            transformOrigin: "center center",
           }}
         >
-          <img src={HERO_IMG} alt="Hero portrait" className="w-full h-full object-cover" />
+          <div
+            className="absolute inset-0"
+            style={{
+              borderRadius: "0 0 24px 24px",
+              borderLeft: "2px solid rgba(200,210,220,0.45)",
+              borderRight: "2px solid rgba(200,210,220,0.45)",
+              borderBottom: "2px solid rgba(200,210,220,0.45)",
+              borderTop: "none",
+              boxShadow: "0 4px 40px rgba(0,0,0,0.10)",
+            }}
+          />
+        </div>
+
+        {/* ── z-12: Card UI overlay ── */}
+        <div
+          ref={cardOverlayRef}
+          className="absolute z-[12] pointer-events-none"
+          style={{
+            top: "30%",
+            left: "50%",
+            width: "min(320px, 28vw)",
+            height: "min(460px, 55vh)",
+            transform: "translateX(-50%)",
+          }}
+        >
           <AccountOverlay label="Personal" amount="£6,012" />
           <div className="absolute inset-x-3 bottom-3">
             <TransactionPill name="Salary" detail="Today, 11:28" amount="+£2,550" />
           </div>
         </div>
 
-        {/* ── Layer 3: White overlay – clip-path expands from card frame ── */}
+        {/* ── z-15: Hero text ── */}
         <div
-          ref={whiteOverlayRef}
-          className="absolute inset-0 z-20 bg-white"
+          ref={heroTextRef}
+          className="absolute z-[15] flex flex-col items-start justify-center h-full px-8 md:px-16 lg:px-24 will-change-transform"
+          style={{ top: 0, left: 0, maxWidth: "55%" }}
         >
-          {/* White section content */}
-          <div
-            ref={whiteContentRef}
-            className="flex flex-col items-center justify-start h-full pt-[8vh] sm:pt-[10vh] px-6 sm:px-8 overflow-y-auto"
-          >
-            <h2 className="text-3xl sm:text-4xl md:text-5xl font-bold text-gray-900 text-center leading-tight max-w-3xl">
+          <h1 className="text-white text-5xl sm:text-6xl md:text-[80px] font-bold leading-[1.05] tracking-tight">
+            Change the way
+            <br />
+            you money
+          </h1>
+          <p className="mt-6 text-white/80 text-base sm:text-lg max-w-md leading-relaxed">
+            Home or away, local or global — move freely between countries and
+            currencies. Sign up for free, in a tap.
+          </p>
+          <button className="mt-8 px-8 py-3.5 bg-gray-900 hover:bg-gray-800 text-white text-sm font-semibold rounded-full transition-colors border-0">
+            Download the app
+          </button>
+        </div>
+
+        {/* ── z-20: Salary section + 3-card grid ── */}
+        <div className="absolute inset-0 z-[20] flex flex-col items-center pointer-events-none overflow-hidden">
+          <div className="flex flex-col items-center pt-[6vh] sm:pt-[8vh] pointer-events-auto">
+            <h2
+              ref={salaryHeadingRef}
+              className="text-3xl sm:text-4xl md:text-5xl font-bold text-gray-900 text-center leading-tight max-w-3xl"
+              style={{ opacity: 0 }}
+            >
               Your salary, reimagined
             </h2>
-            <p className="mt-4 text-gray-500 text-center text-base sm:text-lg max-w-2xl leading-relaxed">
+            <p
+              ref={salarySubRef}
+              className="mt-4 text-gray-500 text-center text-base sm:text-lg max-w-2xl leading-relaxed"
+              style={{ opacity: 0 }}
+            >
               Spend smartly, send quickly, sort your salary automatically, and
               watch your savings grow — all with Revolut.
             </p>
-            <button className="mt-8 px-8 py-3.5 bg-gray-900 hover:bg-gray-800 text-white text-sm font-semibold rounded-full transition-colors">
+            <button
+              ref={salaryCTARef}
+              className="mt-6 px-8 py-3.5 bg-gray-900 hover:bg-gray-800 text-white text-sm font-semibold rounded-full transition-colors border-0"
+              style={{ opacity: 0 }}
+            >
               Move your salary
             </button>
+          </div>
 
-            {/* ── 3-Column Grid ── */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 w-full max-w-6xl mt-10">
-              <GridCard
-                img={CARD_LEFT_IMG}
-                label="Personal · EUR"
-                amount="€3,126"
-                txName="Coffee in Paris"
-                txDetail="Yesterday, 09:02"
-                txAmount="-€3.25"
-              />
-              <GridCard
-                img={HERO_IMG}
-                label="Personal"
-                amount="£6,012"
-                txName="Salary"
-                txDetail="Today, 11:28"
-                txAmount="+£2,550"
-                highlight
-              />
-              <GridCard
-                img={CARD_RIGHT_IMG}
-                label="Personal"
-                amount="€2,350"
-                txName="House bills"
-                txDetail="Due today"
-                txAmount="-£225"
-                dark
-              />
+          {/* ── 3-column grid ── */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5 lg:gap-6 w-full max-w-6xl mt-8 px-6 pointer-events-auto">
+            {/* Left card */}
+            <div ref={cardLeftRef} style={{ opacity: 0 }}>
+              <div className="relative rounded-[20px] overflow-visible">
+                <div className="relative h-[320px] sm:h-[360px] lg:h-[400px] rounded-[20px] overflow-hidden">
+                  <img src={CARD_LEFT_IMG} alt="" className="w-full h-full object-cover" />
+                  <AccountOverlay label="Personal · EUR" amount="€3,126" />
+                </div>
+                <div className="relative -mt-1 mx-3">
+                  <TransactionPill name="Coffee in Paris" detail="Yesterday, 09:02" amount="-€3.25" />
+                </div>
+              </div>
+            </div>
+
+            {/* Center card (grid version — fades in to replace the persistent card) */}
+            <div ref={gridCenterRef} style={{ opacity: 0 }}>
+              <div className="relative rounded-[20px] ring-[3px] ring-[#0066FF] overflow-visible">
+                <div className="relative h-[320px] sm:h-[360px] lg:h-[400px] rounded-[20px] overflow-hidden">
+                  <img src={HERO_IMG} alt="" className="w-full h-full object-cover object-top" />
+                  <AccountOverlay label="Personal" amount="£6,012" />
+                </div>
+                <div className="relative -mt-1 mx-3">
+                  <TransactionPill name="Salary" detail="Today, 11:28" amount="+£2,550" />
+                </div>
+              </div>
+            </div>
+
+            {/* Right card */}
+            <div ref={cardRightRef} style={{ opacity: 0 }}>
+              <div className="relative rounded-[20px] overflow-visible">
+                <div className="relative h-[320px] sm:h-[360px] lg:h-[400px] rounded-[20px] overflow-hidden">
+                  <img src={CARD_RIGHT_IMG} alt="" className="w-full h-full object-cover" />
+                  <AccountOverlay label="Personal" amount="€2,350" />
+                </div>
+                <div className="relative -mt-1 mx-3">
+                  <TransactionPill name="House bills" detail="Due today" amount="-£225" dark />
+                </div>
+              </div>
             </div>
           </div>
         </div>
